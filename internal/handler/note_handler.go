@@ -3,6 +3,7 @@ package handler
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"notes-app/internal/domain"
 	"strconv"
@@ -52,6 +53,7 @@ func (h *NoteHandler) CreateNote(c echo.Context) error {
 	}
 	var req CreateNoteRequest
 	if err := c.Bind(&req); err != nil {
+
 		return c.JSON(http.StatusBadRequest, map[string]string{
 			"error": "неверный формат JSON",
 		})
@@ -63,6 +65,7 @@ func (h *NoteHandler) CreateNote(c echo.Context) error {
 	}
 	createdNote, err := h.Storage.Add(c.Request().Context(), userID, req.Title, req.Text)
 	if err != nil {
+		slog.Error("failed to create note", slog.Int("user_id", userID), slog.Any("error", err))
 		return echo.ErrInternalServerError
 	}
 	return c.JSON(http.StatusCreated, createdNote)
@@ -75,6 +78,7 @@ func (h *NoteHandler) GetNotes(c echo.Context) error {
 	}
 	notes, err := h.Storage.GetAll(c.Request().Context(), userID)
 	if err != nil {
+		slog.Error("failed to get all notes", slog.Int("user_id", userID), slog.Any("error", err))
 		return echo.ErrInternalServerError
 	}
 
@@ -96,6 +100,7 @@ func (h *NoteHandler) GetById(c echo.Context) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return echo.ErrNotFound
 		}
+		slog.Error("failed to get note by id", slog.Int("user_id", userID), slog.Int("note_id", id), slog.Any("error", err))
 		return echo.ErrInternalServerError
 	}
 	return c.JSON(http.StatusOK, note)
@@ -114,6 +119,7 @@ func (h *NoteHandler) DeleteById(c echo.Context) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return echo.ErrNotFound
 		}
+		slog.Error("failed to delete note", slog.Int("user_id", userID), slog.Any("error", err))
 		return echo.ErrInternalServerError
 	}
 	return c.NoContent(http.StatusNoContent)
@@ -146,6 +152,7 @@ func (h *NoteHandler) Update(c echo.Context) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return echo.ErrNotFound
 		}
+		slog.Error("failed to update note", slog.Int("user_id", userID), slog.Any("error", err))
 		return echo.ErrInternalServerError
 	}
 

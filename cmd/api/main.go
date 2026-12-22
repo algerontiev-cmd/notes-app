@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"notes-app/internal/config"
 	"notes-app/internal/handler"
@@ -14,29 +15,47 @@ import (
 
 	"github.com/labstack/echo/v4"
 	"github.com/labstack/echo/v4/middleware"
-	"github.com/labstack/gommon/log"
 )
 
 func main() {
+	logger := slog.New(slog.NewJSONHandler(os.Stdout, &slog.HandlerOptions{
+		Level: slog.LevelInfo,
+	}))
+	slog.SetDefault(logger)
 	e := echo.New()
 	cfg, err := config.Load()
 	if err != nil {
-		e.Logger.Fatal(err)
+		slog.Error("failed to load config", slog.Any("error", err))
 	}
-	e.Use(middleware.Logger())
+	e.Use(middleware.RequestLoggerWithConfig(middleware.RequestLoggerConfig{
+		LogStatus:  true,
+		LogURI:     true,
+		LogMethod:  true,
+		LogLatency: true,
+		LogValuesFunc: func(c echo.Context, v middleware.RequestLoggerValues) error {
+			slog.Info("http request",
+				slog.String("method", v.Method),
+				slog.String("uri", v.URI),
+				slog.Int("status", v.Status),
+				slog.Duration("latency", v.Latency),
+			)
+			return nil
+		},
+	}))
+
 	e.Use(middleware.Recover())
-	e.Logger.SetLevel(log.INFO)
 	connString := cfg.DatabaseUrl
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 	storage, err := repository.NewPostgresNoteStorage(ctx, connString)
 	if err != nil {
-		e.Logger.Fatal(err)
+		slog.Error("База не доступна", slog.Any("error", err))
+		os.Exit(1)
 	}
 	defer storage.Close()
 	noteHandler := &handler.NoteHandler{Storage: storage}
-	
+
 	authHandler := &handler.AuthHandler{
 		Storage:   storage,
 		JWTSecret: cfg.JWTSecret,
@@ -47,15 +66,17 @@ func main() {
 
 	go func() {
 		if err := e.Start(cfg.ServerPort); err != nil && !errors.Is(err, http.ErrServerClosed) {
-			e.Logger.Fatal("shut down the server:", err)
+			slog.Error("shut down the server:", slog.Any("error", err))
+			os.Exit(1)
 		}
 	}()
 	<-ctx.Done()
-	e.Logger.Info("получен сигнал о остановке, плавно выключаем сервер")
+	slog.Info("получен сигнал о остановке, плавно выключаем сервер")
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	defer cancel()
 	if err := e.Shutdown(shutdownCtx); err != nil {
-		e.Logger.Fatal(err)
+		slog.Error("failed to shutdown server:", slog.Any("error", err))
+		os.Exit(1)
 	}
-	e.Logger.Info("Cервер успешно остановлен")
+	slog.Info("Cервер успешно остановлен")
 }
