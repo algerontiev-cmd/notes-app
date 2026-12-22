@@ -80,6 +80,7 @@ func TestCreateNote_EmptyTitle(t *testing.T) {
 	req.Header.Set(echo.HeaderContentType, echo.MIMEApplicationJSON)
 	rec := httptest.NewRecorder()
 	c := e.NewContext(req, rec)
+	c.Set("user_id", 1)
 
 	err := h.CreateNote(c)
 	if err != nil {
