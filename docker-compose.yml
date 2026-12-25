@@ -1,0 +1,31 @@
+services:
+  db:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_USER: admin
+      POSTGRES_PASSWORD: secret
+      POSTGRES_DB: notes_db
+    ports:
+      - "5432:5432"
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U admin -d notes_db"]
+      interval: 3s
+      timeout: 3s
+      retries: 5
+
+  api:
+    build: .
+    ports:
+      - "8080:8080"
+    environment:
+      SERVER_PORT: ":8080"
+      DATABASE_URL: "postgres://admin:secret@db:5432/notes_db"
+      JWT_SECRET: "super-secret-docker-jwt-key"
+    depends_on:
+      db:
+        condition: service_healthy
+
+volumes:
+  pgdata:
