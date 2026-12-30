@@ -3,12 +3,13 @@ package handler
 import (
 	"context"
 	"errors"
+	"log/slog"
 	"net/http"
 	"notes-app/internal/domain"
 	"notes-app/internal/repository"
 	"time"
 
-	"github.com/golang-jwt/jwt"
+	"github.com/golang-jwt/jwt/v5"
 	"github.com/jackc/pgx/v5"
 	"github.com/labstack/echo/v4"
 	"golang.org/x/crypto/bcrypt"
@@ -37,17 +38,18 @@ func (h *AuthHandler) RegisterRoutes(e *echo.Echo) {
 func (h *AuthHandler) Register(c echo.Context) error {
 	var req AuthRequest
 	if err := c.Bind(&req); err != nil || req.Email == "" || len(req.Password) < 6 {
-		return echo.ErrBadRequest
+		return c.JSON(http.StatusBadRequest, map[string]string{"error": "укажите email и пароль не менее 6 символов"})
 	}
 	hash, err := bcrypt.GenerateFromPassword([]byte(req.Password), bcrypt.DefaultCost)
 	if err != nil {
-		return echo.ErrInternalServerError
+		return c.JSON(echo.ErrInternalServerError.Code, map[string]string{"error": "ошибка при генерации пароля"})
 	}
 	user, err := h.Storage.CreateUser(c.Request().Context(), req.Email, string(hash))
 	if err != nil {
 		if errors.Is(err, repository.ErrUserAlreadyExists) {
 			return c.JSON(http.StatusConflict, map[string]string{"error": "пользователь с таким email уже существует"})
 		}
+		slog.Error("failed to register user", slog.Any("error", err))
 		return echo.ErrInternalServerError
 	}
 	return c.JSON(http.StatusCreated, user)
@@ -63,6 +65,7 @@ func (h *AuthHandler) Login(c echo.Context) error {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return c.JSON(http.StatusUnauthorized, map[string]string{"error": "неверный email или пароль"})
 		}
+		slog.Error("failed to get user by email", slog.Int("user_id", user.Id), slog.Any("error", err))
 		return echo.ErrInternalServerError
 	}
 	if err := bcrypt.CompareHashAndPassword([]byte(user.PasswordHash), []byte(req.Password)); err != nil {
@@ -74,6 +77,7 @@ func (h *AuthHandler) Login(c echo.Context) error {
 	})
 	tokenString, err := token.SignedString([]byte(h.JWTSecret))
 	if err != nil {
+		slog.Error("failed to auth user", slog.Int("user_id", user.Id), slog.Any("error", err))
 		return echo.ErrInternalServerError
 	}
 	return c.JSON(http.StatusOK, map[string]string{"token": tokenString})
